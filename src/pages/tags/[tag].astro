@@ -1,7 +1,7 @@
 ---
 import Base from '../../layouts/Base.astro';
 import { getAllTags, originalTagName } from '../../lib/tags';
-import { cleanTitle } from '../../lib/title';
+import PostList from '../../components/PostList.astro';
 
 export async function getStaticPaths() {
   const tagsMap = await getAllTags({ includeMini: true });
@@ -19,13 +19,6 @@ const sorted = (posts as any[]).sort(
 const mainPosts = sorted.filter((p) => !p.data.mini);
 const miniPosts = sorted.filter((p) => p.data.mini);
 
-const formatDate = (d: Date) =>
-  d.toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-    timeZone: 'UTC',
-  });
 ---
 <Base title={`Tagged: ${name}`} description={`Posts tagged "${name}".`}>
   <section class="hero">
@@ -39,7 +32,7 @@ const formatDate = (d: Date) =>
   <section>
     <div class="post-list-header">
       <div class="section-label">Posts</div>
-      <button class="mini-toggle" type="button" data-mini-toggle>
+      <button class="mini-toggle btn" type="button" data-mini-toggle>
         <span data-off>+ include mini blogs</span>
         <span data-on>− hide mini blogs</span>
       </button>
@@ -47,16 +40,7 @@ const formatDate = (d: Date) =>
     {mainPosts.length === 0 ? (
       <p class="empty">No main posts with this tag yet — toggle "include mini blogs" to see explainers.</p>
     ) : (
-      <ul class="post-list">
-        {mainPosts.map((post) => (
-          <li>
-            <a href={`/posts/${post.slug}/`}>
-              <span class="post-title">{cleanTitle(post.data.title)}</span>
-              <span class="post-date">{formatDate(post.data.date)}</span>
-            </a>
-          </li>
-        ))}
-      </ul>
+      <PostList posts={mainPosts} />
     )}
   </section>
 
@@ -65,16 +49,7 @@ const formatDate = (d: Date) =>
     {miniPosts.length === 0 ? (
       <p class="empty">No mini blogs with this tag yet.</p>
     ) : (
-      <ul class="post-list">
-        {miniPosts.map((post) => (
-          <li>
-            <a href={`/posts/${post.slug}/`}>
-              <span class="post-title">{cleanTitle(post.data.title)}</span>
-              <span class="post-date">{formatDate(post.data.date)}</span>
-            </a>
-          </li>
-        ))}
-      </ul>
+      <PostList posts={miniPosts} />
     )}
   </section>
 

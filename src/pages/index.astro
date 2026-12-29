@@ -1,8 +1,12 @@
 ---
 import Base from '../layouts/Base.astro';
 import Newsletter from '../components/Newsletter.astro';
+import PostList from '../components/PostList.astro';
+import Panorama from '../components/Panorama.astro';
+import Hero from '../components/Hero.astro';
+import Rooftop from '../components/Rooftop.astro';
+import Sparring from '../components/Sparring.astro';
 import { getCollection } from 'astro:content';
-import { cleanTitle } from '../lib/title';
 
 const all = (await getCollection('posts', ({ data }) => !data.draft)).sort(
   (a, b) => b.data.date.valueOf() - a.data.date.valueOf(),
@@ -11,88 +15,150 @@ const all = (await getCollection('posts', ({ data }) => !data.draft)).sort(
 const mainPosts = all.filter((p) => !p.data.mini);
 const miniPosts = all.filter((p) => p.data.mini);
 
-const formatDate = (d: Date) =>
-  d.toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-    timeZone: 'UTC',
-  });
+// corner box shows the month of the newest post
+const coverDate = (mainPosts[0]?.data.date ?? new Date())
+  .toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+  .toUpperCase()
+  .split(' ');
 ---
 <Base>
-  <section class="hero">
-    <div class="hero-kicker">
-      <span>Akshan Krithick</span>
+  <!-- tier 1: one scene across two panels, the title lettered into the art -->
+  <div class="tier tier-cover">
+    <div class="pw cut-a">
+      <div class="pn p-scene">
+        <Panorama view="0 0 790 500" />
+        <h1 class="logo">Akshan<br />Krithick</h1>
+        <span class="caption scene-cap">Vol. 1</span>
+      </div>
     </div>
-    <h1>Developing Extraordinaire</h1>
-    <p class="lead">Notes and essays on machine learning, data, and the field of artificial intelligence in general. Updated whenever I feel like I have something worth saying. I try to write exclusively about things you wouldn't find information about elsewhere, most of the time. And my target audience is everyone. Regardless of where you are, you might benefit a lot from my articles, consider <a href="#subscribe">signing up for notifications</a> when I add a new post here. Thank you! </p>
-    <p class="hero-aside">
-      Why do I do it?<br />
-      People wanting to be as good as you in something is one of the best feelings, so I do this for both of us
-    </p>
+    <div class="pw cut-b">
+      <div class="pn p-scene">
+        <Panorama view="790 0 410 500" />
+        <div class="issue-box">
+          <span>No.</span>
+          <b>{mainPosts.length}</b>
+          <span>{coverDate[0]} '{coverDate[1].slice(2)}</span>
+        </div>
+        <div class="burst burst-new" aria-hidden="true"><span>All<br />new!</span></div>
+      </div>
+    </div>
+  </div>
 
-    <figure class="hero-fig">
-      <svg viewBox="0 0 720 210" role="img" aria-label="A training loss curve descending noisily from top left to bottom right, drawn as a chart.">
-        <line class="fig-axis" x1="36" y1="16" x2="36" y2="182" />
-        <line class="fig-axis" x1="36" y1="182" x2="708" y2="182" />
-        <line class="fig-grid" x1="36" y1="58" x2="708" y2="58" />
-        <line class="fig-grid" x1="36" y1="100" x2="708" y2="100" />
-        <line class="fig-grid" x1="36" y1="141" x2="708" y2="141" />
-        <text class="fig-lbl" x="44" y="28">LOSS</text>
-        <text class="fig-lbl" x="708" y="200" text-anchor="end">STEPS -&gt;</text>
-        <path
-          class="fig-curve"
-          pathLength="1"
-          d="M 40 42 L 66 68 L 92 56 L 118 88 L 144 79 L 170 104 L 196 96 L 222 118 L 248 109 L 274 127 L 300 122 L 326 137 L 352 130 L 378 143 L 404 139 L 430 149 L 456 144 L 482 153 L 508 150 L 534 157 L 560 154 L 586 160 L 612 158 L 638 163 L 664 161 L 690 164"
-        />
-        <circle class="fig-dot" cx="690" cy="164" r="4" />
+  <!-- the intro on a sticky-note pad: cut the yellow note off with the scissors to read the blue one under it,
+       the glue stick sticks it back. the acrobat rides along: down to the blue note, back up again -->
+  <div class="pad" data-pad>
+    <div class="sheet sheet-under" inert><p>I make updates here whenever I feel like I have something worth saying. I try to write exclusively about things you wouldn't find information about elsewhere, most of the time. And my target audience is everyone. Regardless of where you are, you might benefit a lot from my articles, consider <a href="#subscribe">signing up for notifications</a> when I add a new post here. Thank you!</p></div>
+    <div class="sheet sheet-top"><p>I understand statistics, averages, and trends! I'm currently a Software&nbsp;Engineer&nbsp;II, working on the Splunk Edge Processor. I hold a master's in data science. I am among the Top 20 contributors to Hugging Face Diffusers. I received Diffusers MVP recognition from Hugging Face Engineers for my contributions. I have worked alongside researchers from Allen Institute of AI. I love to be on top of all things AI and the latest in AI because anything that takes us closer to a self-running society is good for us.</p></div>
+    <div class="stub" aria-hidden="true"></div>
+    <div class="glue-trail" aria-hidden="true"></div>
+
+    <button class="tool scissors" type="button" data-cut aria-label="Cut the top note off">
+      <svg viewBox="0 0 66 36" aria-hidden="true">
+        <g class="blade blade-a"><circle cx="11" cy="9" r="7" /><path class="arm" d="M17 12 L32 18" /><path class="edge" d="M30 17 L64 15 L62 19.5 L31 20.5 Z" /></g>
+        <g class="blade blade-b"><circle cx="11" cy="27" r="7" /><path class="arm" d="M17 24 L32 18" /><path class="edge" d="M30 19 L64 21 L62 16.5 L31 15.5 Z" /></g>
+        <circle class="pivot" cx="32" cy="18" r="2.2" />
       </svg>
-      <figcaption>Training loss. Still descending.</figcaption>
-    </figure>
-  </section>
+      <span class="tool-tip">Cut here</span>
+    </button>
 
-  <section>
-    <div class="post-list-header">
-      <div class="section-label">Posts</div>
-      <button class="mini-toggle" type="button" data-mini-toggle>
-        <span data-off>+ include mini blogs</span>
-        <span data-on>− hide mini blogs</span>
-      </button>
+    <button class="tool glue" type="button" data-glue aria-label="Glue the top note back">
+      <svg viewBox="0 0 40 92" aria-hidden="true">
+        <rect class="glue-tip" x="10" y="4" width="20" height="24" rx="7" />
+        <rect class="glue-collar" x="7" y="24" width="26" height="9" rx="2" />
+        <rect class="glue-body" x="6" y="31" width="28" height="57" rx="4" />
+        <path class="glue-label" d="M6 48 H34 V70 H6 Z" />
+      </svg>
+      <span class="tool-tip">Stick it back</span>
+    </button>
+
+    <div class="acro" aria-hidden="true">
+      <div class="acro-spin">
+        <svg viewBox="-50 -90 100 140">
+          <g class="pose pose-swing"><Hero pose="swing" x={0} y={0} /></g>
+          <g class="pose pose-tuck"><Hero pose="tuck" x={0} y={0} /></g>
+          <g class="pose pose-dive"><Hero pose="dive" x={0} y={0} /></g>
+          <g class="pose pose-land"><Hero pose="land" x={0} y={0} /></g>
+        </svg>
+      </div>
     </div>
-    <ul class="post-list">
-      {mainPosts.map((post) => (
-        <li>
-          <a href={`/posts/${post.slug}/`}>
-            <span class="post-title">{cleanTitle(post.data.title)}</span>
-            <span class="post-date">{formatDate(post.data.date)}</span>
-          </a>
-        </li>
-      ))}
-    </ul>
+  </div>
+
+  <!-- posts: panels in pairs, the odd one out sits beside the mini blogs panel -->
+  <section class="issue">
+    <h2 class="lettered">Posts</h2>
+    <PostList posts={mainPosts}>
+      <li class="mini-li">
+        <div class="pn p-mini">
+          <span class="caption">Short ones</span>
+          <span class="sfx sfx-fwip" aria-hidden="true">Fwip!</span>
+          <p class="mini-text">Mini blogs: quick notes that aren't full posts.</p>
+          <button class="mini-toggle btn" type="button" data-mini-toggle>
+            <span data-off>+ Show mini blogs</span>
+            <span data-on>− Hide mini blogs</span>
+          </button>
+        </div>
+      </li>
+    </PostList>
   </section>
 
-  <section class="mini-section">
-    <div class="section-label">Mini blogs</div>
-    {miniPosts.length === 0 ? (
-      <p class="empty">No mini blogs yet.</p>
-    ) : (
-      <ul class="post-list">
-        {miniPosts.map((post) => (
-          <li>
-            <a href={`/posts/${post.slug}/`}>
-              <span class="post-title">{cleanTitle(post.data.title)}</span>
-              <span class="post-date">{formatDate(post.data.date)}</span>
-            </a>
-          </li>
-        ))}
-      </ul>
-    )}
+  <section class="issue mini-section">
+    <h2 class="lettered lettered-sm">Mini blogs</h2>
+    {miniPosts.length === 0 ? <p class="empty">No mini blogs yet.</p> : <PostList posts={miniPosts} />}
   </section>
 
-  <Newsletter />
+  <!-- newsletter beside a landing panel -->
+  <div class="tier tier-ad">
+    <div class="pw cut-a">
+      <div class="pn"><Newsletter /></div>
+    </div>
+    <div class="pw cut-b">
+      <div class="pn p-land">
+        <Rooftop pose="land" x={150} y={192} s={1.25} />
+        <span class="sfx sfx-whud" aria-hidden="true">Whud!</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- the sparring toy, just above the footer -->
+  <Sparring />
 
   <script is:inline>
     (() => {
+      // the pad: scissors cut the top note off, the glue stick puts it back.
+      // the classes drive the css animations; the waits match their lengths
+      const pad = document.querySelector('[data-pad]');
+      if (pad) {
+        const under = pad.querySelector('.sheet-under');
+        const cut = pad.querySelector('[data-cut]');
+        const glue = pad.querySelector('[data-glue]');
+        const still = matchMedia('(prefers-reduced-motion: reduce)');
+        const wait = (ms) => new Promise((r) => setTimeout(r, still.matches ? 0 : ms));
+        let busy = false;
+        cut.addEventListener('click', async () => {
+          if (busy) return;
+          busy = true;
+          pad.classList.add('cutting');
+          await wait(1800);
+          pad.classList.replace('cutting', 'torn');
+          under.inert = false;
+          if (document.activeElement === cut) glue.focus();
+          await wait(1700);
+          busy = false;
+        });
+        glue.addEventListener('click', async () => {
+          if (busy) return;
+          busy = true;
+          pad.classList.add('gluing');
+          await wait(1800);
+          pad.classList.remove('gluing', 'torn');
+          pad.classList.add('pasting');
+          under.inert = true;
+          if (document.activeElement === glue) cut.focus();
+          await wait(1600);
+          pad.classList.remove('pasting');
+          busy = false;
+        });
+      }
       const root = document.documentElement;
       document.querySelectorAll('[data-mini-toggle]').forEach((btn) => {
         btn.addEventListener('click', () => {

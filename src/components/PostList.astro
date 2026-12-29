@@ -1,0 +1,46 @@
+---
+import { getCollection, type CollectionEntry } from 'astro:content';
+import { cleanTitle } from '../lib/title';
+import { words } from '../lib/words';
+
+interface Props {
+  posts: CollectionEntry<'posts'>[];
+}
+
+const { posts } = Astro.props;
+
+// issue numbers count up by date across the whole site, minis on their own run
+const all = (await getCollection('posts', ({ data }) => !data.draft)).sort(
+  (a, b) => a.data.date.valueOf() - b.data.date.valueOf(),
+);
+const issue = new Map<string, string>();
+for (const mini of [false, true]) {
+  all
+    .filter((p) => p.data.mini === mini)
+    .forEach((p, i) => issue.set(p.slug, `${mini ? 'Mini ' : ''}No. ${String(i + 1).padStart(2, '0')}`));
+}
+
+const formatDate = (d: Date) =>
+  d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+// rotate the sound effect on each panel so the page doesn't repeat itself
+const sfx = ['Thwack!', 'Krak!', 'Wham!', 'Fwip!', 'Whud!'];
+---
+<ul class="post-list">
+  {posts.map((post, i) => (
+    <li>
+      <a class="post-panel" href={`/posts/${post.slug}/`}>
+        <span class="caps">
+          <span class="caption">
+            {issue.get(post.slug)} · <time datetime={post.data.date.toISOString()}>{formatDate(post.data.date)}</time>
+          </span>
+          <span class="caption caption-words">{words(post.body)}</span>
+        </span>
+        <span class="post-title">{cleanTitle(post.data.title)}</span>
+        <span class="post-cta">Read it →</span>
+        <span class="burst burst-hover" aria-hidden="true"><span>{sfx[i % sfx.length]}</span></span>
+      </a>
+    </li>
+  ))}
+  <slot />
+</ul>

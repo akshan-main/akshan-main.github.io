@@ -1,0 +1,32 @@
+---
+// an acrobat in silhouette, built from thick round-capped limbs, with the blue
+// stripe running fingertip to shoulder, down to the chest and back out.
+// coordinates are local: hip at 0,0, y down, about 100 units tall
+type P = [number, number];
+type Pose = { neck: P; head: P; eF: P; hF: P; eB: P; hB: P; kF: P; fF: P; kB: P; fB: P };
+
+const poses: Record<string, Pose> = {
+  run: { neck: [14, -40], head: [21, -54], eF: [30, -22], hF: [46, -30], eB: [-4, -22], hB: [-20, -12], kF: [20, 12], fF: [16, 40], kB: [-10, 18], fB: [-32, 24] },
+  tuck: { neck: [-4, -36], head: [2, -50], eF: [12, -26], hF: [26, -14], eB: [6, -22], hB: [20, -6], kF: [24, -22], fF: [32, 2], kB: [18, -14], fB: [26, 10] },
+  swing: { neck: [0, -40], head: [3, -54], eF: [-4, -62], hF: [-6, -82], eB: [18, -32], hB: [34, -42], kF: [12, 16], fF: [26, 34], kB: [-6, 18], fB: [2, 42] },
+  dive: { neck: [0, -42], head: [0, -57], eF: [24, -46], hF: [50, -54], eB: [-24, -46], hB: [-50, -54], kF: [4, 22], fF: [3, 48], kB: [-4, 22], fB: [-3, 48] },
+  land: { neck: [6, -30], head: [12, -44], eF: [28, -36], hF: [46, -46], eB: [-16, -32], hB: [-36, -40], kF: [20, 6], fF: [22, 30], kB: [-18, 12], fB: [-26, 32] },
+};
+
+interface Props { pose: keyof typeof poses; x: number; y: number; s?: number; r?: number; flip?: boolean }
+const { pose, x, y, s = 1, r = 0, flip = false } = Astro.props;
+const p = poses[pose];
+const chest: P = [p.neck[0] * 0.8, p.neck[1] * 0.8 + 2];
+const line = (a: P, b: P) => `M${a[0]} ${a[1]}L${b[0]} ${b[1]}`;
+const ink = '#05060c';
+---
+<g transform={`translate(${x} ${y}) rotate(${r}) scale(${flip ? -s : s} ${s})`} stroke-linecap="round" stroke-linejoin="round" fill="none">
+  <path d={line(p.kB, p.fB) + line([0, 0], p.kB)} stroke={ink} stroke-width="14" />
+  <path d={line(p.eB, p.hB) + line(p.neck, p.eB)} stroke={ink} stroke-width="12" />
+  <path d={line([0, 0], p.neck)} stroke={ink} stroke-width="26" />
+  <path d={line([0, 0], p.kF) + line(p.kF, p.fF)} stroke={ink} stroke-width="15" />
+  <path d={line(p.neck, p.eF) + line(p.eF, p.hF)} stroke={ink} stroke-width="12" />
+  <circle cx={p.head[0]} cy={p.head[1]} r="12" fill={ink} />
+  <path d={`M${p.hB[0]} ${p.hB[1]}L${p.eB[0]} ${p.eB[1]}L${p.neck[0]} ${p.neck[1]}L${chest[0]} ${chest[1]}`} stroke="#2aa9ff" stroke-width="4.5" />
+  <path d={`M${chest[0]} ${chest[1]}L${p.neck[0]} ${p.neck[1]}L${p.eF[0]} ${p.eF[1]}L${p.hF[0]} ${p.hF[1]}`} stroke="#2aa9ff" stroke-width="4.5" />
+</g>

@@ -2,18 +2,19 @@
 import Base from './Base.astro';
 import Newsletter from '../components/Newsletter.astro';
 import TagList from '../components/TagList.astro';
+import Skyline from '../components/Skyline.astro';
 import { cleanTitle, titleParts } from '../lib/title';
 
 interface Props {
   title: string;
   date: Date;
   description?: string;
-  readTime?: string;
+  words?: string;
   tags?: string[];
   mini?: boolean;
 }
 
-const { title, date, description, readTime, tags = [], mini = false } = Astro.props;
+const { title, date, description, words, tags = [], mini = false } = Astro.props;
 const displayParts = titleParts(title);
 const plainTitle = cleanTitle(title);
 const dateStr = date.toLocaleDateString('en-US', {
@@ -51,22 +52,28 @@ const articleSchema = {
 >
   <div class="read-progress" aria-hidden="true"></div>
   <article>
-    <header class="post-header">
+    <header class="splash post-header">
+      <Skyline />
       <div class="post-kicker">
-        <span>
+        <span class="caption">
           <time datetime={date.toISOString()}>{dateStr}</time>
-          {readTime ? ` · ${readTime}` : ''}
         </span>
-        {mini && <span class="mini-badge">mini blog</span>}
+        {words && <span class="caption caption-words">{words}</span>}
+        {mini && <span class="mini-badge">Mini blog</span>}
       </div>
       <h1>{displayParts.map((part, i) => (i % 2 ? <em>{part}</em> : part))}</h1>
       <TagList tags={tags} />
     </header>
-    <div class="post-body">
-      <slot />
+
+    <div class="text-story panel">
+      <div class="post-body">
+        <slot />
+      </div>
+      <p class="the-end">The End</p>
     </div>
+
     <Newsletter />
-    <a class="back-link" href="/">← all posts</a>
+    <a class="back-link btn" href="/">← Back to the cover</a>
   </article>
   <script
     type="application/ld+json"

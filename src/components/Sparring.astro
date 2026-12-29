@@ -1,0 +1,627 @@
+---
+// a sparring toy: Deathstroke as a ragdoll, knocked around with Nightwing's kit.
+// no points, and he never goes down for good: leave him alone and he gets back up.
+// the body is a verlet ragdoll (points joined by fixed-length sticks); everything is drawn on one canvas.
+const tools = [
+  ['hand', 'Grab', '<path class="ln" d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11M11 10.5V4a1.5 1.5 0 0 1 3 0v6.5M14 10.5V5a1.5 1.5 0 0 1 3 0v6M17 11V8a1.5 1.5 0 0 1 3 0v6.5c0 4-3 7-7 7-3 0-4.5-1.5-6.5-4.5L4 13a1.5 1.5 0 0 1 2.6-1.5L8 13.5" />'],
+  ['sticks', 'Escrima', '<path class="ln thick" d="M4 20L20 4M4 4l16 16" /><path class="ln" d="M5 16.5l2.5 2.5M16.5 19l2.5-2.5" />'],
+  ['shock', 'Shock sticks', '<path class="fl" d="M13.5 2L5 13.5h6L9.5 22 19 9.5h-6z" />'],
+  ['wing', 'Wing-ding', '<path class="fl" d="M12 3.6l1.9 4.8L23 11.4l-9.4 1.8-1.2 5.4-.4-2.6-.4 2.6-1.2-5.4L1 11.4l9.1-3z" />'],
+  ['boom', 'Boom wing-ding', '<path class="fl" d="M10 8.6l1.4 3.4 6.6 2.2-6.8 1.3-.9 3.9-.3-1.9-.3 1.9-.9-3.9L2 14.2l6.6-2.2z" /><path class="ln" d="M16 3l1 3M20 5l-2 2M22 9h-3" />'],
+  ['grapple', 'Grapple', '<path class="ln" d="M12 2v11M12 13c-4 0-6.5 2.5-6.5 5.5M12 13c4 0 6.5 2.5 6.5 5.5M12 13v7.5M5.5 18.5l-1.5-1.5M18.5 18.5l1.5-1.5" />'],
+  ['smoke', 'Smoke pellet', '<circle class="fl" cx="7" cy="17" r="3.5" /><path class="ln" d="M11 13a3 3 0 1 1 3.5-4.5 3 3 0 1 1 4.5 3.5" />'],
+  ['kick', 'Flying kick', '<path class="ln" d="M12 2v6" /><path class="fl" d="M9 8h4l1 6h6a2 2 0 0 1 2 2v2h-9l-2-4z" /><path class="ln" d="M2 12h4M3 16h4M2 20h6" />'],
+];
+---
+<div class="pw spar-w">
+  <div class="pn p-spar" data-spar>
+    <div class="spar-tools" role="toolbar" aria-label="Nightwing's kit">
+      {tools.map(([id, name, icon], i) => (
+        <button class="spar-tool" type="button" data-tool={id} aria-pressed={String(i === 0)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true" set:html={icon} />
+          <span class="spar-name">{name}</span>
+        </button>
+      ))}
+    </div>
+    <canvas class="spar-canvas" role="img" aria-label="Deathstroke standing on a rooftop at dusk. Pick something from Nightwing's kit, then click or drag him."></canvas>
+  </div>
+</div>
+
+<script>
+  type Pt = { x: number; y: number; px: number; py: number };
+  type Fx = { kind: string; x: number; y: number; t: number; a?: number; text?: string; dir?: number; r?: number; vx?: number; vy?: number };
+  type Blade = { x: number; y: number; vx: number; vy: number; rot: number; spin: number; stuck: number; on: number; t: number; boom: boolean };
+  type Pose = Record<'neck' | 'head' | 'eF' | 'hF' | 'eB' | 'hB' | 'kF' | 'fF' | 'kB' | 'fB', [number, number]>;
+
+  // Nightwing, drawn the same way as the acrobat in the comic panels (hip at 0,0, about 100 units tall)
+  const NW: Record<string, Pose> = {
+    kick: { neck: [-4, -40], head: [-6, -54], eF: [-3, -62], hF: [-2, -82], eB: [-20, -32], hB: [-36, -26], kF: [22, -4], fF: [48, -8], kB: [16, 8], fB: [32, 20] },
+  };
+  // the shoulder the sticks are swung from, with the hip at 0,0 and facing right (same units as Nightwing)
+  const SHOULDER: [number, number] = [6, -40];
+
+  // escrima the eskrima way: the two sticks strike in turn, a blow every 8 frames, high and low.
+  // each blow: its angle from his shoulder (0 straight ahead, negative is up), its power, and where it lands
+  const FLURRY: [number, number, string][] = [[0, 0.05, 'chest'], [-0.5, 0.05, 'head'], [0.8, 0.07, 'kR'], [-0.5, 0.2, 'head']];
+  const GUARD: [number, number] = [-1.1, -1.8]; // [arm angle, stick angle]: hand up in front, stick upright
+
+  // one arm at frame t: guard, cock the stick back over the shoulder, strike, follow through, back to guard
+  function armAt(t: number, hand: number): [number, number] {
+    for (let n = hand; n < FLURRY.length; n += 2) {
+      const s = n * 8, a = FLURRY[n][0];
+      if (t < s || t > s + 16) continue;
+      const keys = [[s, ...GUARD], [s + 3, -2.5, -3.5], [s + 7, a, a + 0.1], [s + 10, a + 0.5, a + 0.9], [s + 16, ...GUARD]];
+      let j = 0;
+      while (keys[j + 1][0] < t) j++;
+      const [t0, a0, b0] = keys[j], [t1, a1, b1] = keys[j + 1], f = (t - t0) / (t1 - t0);
+      return [a0 + (a1 - a0) * f, b0 + (b1 - b0) * f];
+    }
+    return GUARD;
+  }
+
+  // an arm from the shoulder along angle th, elbow bent a little
+  function arm(sh: [number, number], th: number): [[number, number], [number, number]] {
+    const e: [number, number] = [sh[0] + 21 * Math.cos(th + 0.35), sh[1] + 21 * Math.sin(th + 0.35)];
+    return [e, [e[0] + 20 * Math.cos(th - 0.35), e[1] + 20 * Math.sin(th - 0.35)]];
+  }
+
+  const box = document.querySelector<HTMLElement>('[data-spar]');
+  if (box) spar(box);
+
+  function spar(box: HTMLElement) {
+    const canvas = box.querySelector('canvas')!;
+    const ctx = canvas.getContext('2d')!;
+    const buttons = [...box.querySelectorAll<HTMLButtonElement>('[data-tool]')];
+    let tool = 'hand';
+
+    // Deathstroke standing, in body heights, feet at 0, up is negative: a heavy, broad build
+    const T: Record<string, [number, number]> = {
+      head: [0, -0.905], neck: [0, -0.815], chest: [0, -0.67], pelvis: [0, -0.48],
+      sL: [-0.145, -0.775], sR: [0.145, -0.775], eL: [-0.195, -0.61], eR: [0.195, -0.61], hL: [-0.205, -0.45], hR: [0.205, -0.45],
+      pL: [-0.07, -0.47], pR: [0.07, -0.47], kL: [-0.085, -0.25], kR: [0.085, -0.25], fL: [-0.095, -0.02], fR: [0.095, -0.02],
+    };
+    const names = Object.keys(T);
+    const I = Object.fromEntries(names.map((n, i) => [n, i])) as Record<string, number>;
+    const P: Pt[] = names.map(() => ({ x: 0, y: 0, px: 0, py: 0 }));
+    // bones, then braces that keep the torso and head from folding
+    const pairs = [
+      'head-neck', 'neck-chest', 'chest-pelvis', 'neck-sL', 'neck-sR', 'sL-eL', 'eL-hL', 'sR-eR', 'eR-hR',
+      'pelvis-pL', 'pelvis-pR', 'pL-kL', 'kL-fL', 'pR-kR', 'kR-fR',
+      'sL-sR', 'pL-pR', 'sL-chest', 'sR-chest', 'sL-pL', 'sR-pR', 'sL-pR', 'sR-pL', 'chest-pL', 'chest-pR', 'head-sL', 'head-sR',
+    ].map((s) => s.split('-').map((n) => I[n]));
+    let links: { a: number; b: number; len: number }[] = [];
+
+    let W = 0, H = 0, S = 200, floor = 0, frame = 0, lastHit = -999;
+    let grab = -1, mx = 0, my = 0;
+    let bg: HTMLCanvasElement | null = null;
+    const fx: Fx[] = [];
+    const blades: Blade[] = [];
+    // the escrima flurry: just the two sticks, swung by someone just out of the picture
+    let nw: { t: number; side: number; x: number } | null = null;
+    // the grapple: a line from above, from Nightwing up on a ledge out of shot
+    let rope: { t: number; ax: number; y0: number; dir: number } | null = null;
+    let home = 0; // where he gets back up
+    let kick: { t: number; side: number; ax: number; ay: number; L: number; a0: number; ac: number } | null = null;
+    let shock = 0;
+    let shake = 0; // the whole panel jolts on a big hit
+
+    const k = () => S / 200; // line widths scale with the body
+    const pick = <V,>(a: V[]) => a[Math.floor(Math.random() * a.length)];
+    const word = (text: string, x: number, y: number, a = (Math.random() - 0.5) * 0.5) => fx.push({ kind: 'sfx', x, y, t: 0, a, text });
+
+    function stand(cx: number) {
+      names.forEach((n, i) => {
+        const x = cx + T[n][0] * S, y = floor + T[n][1] * S;
+        P[i] = { x, y, px: x, py: y };
+      });
+      home = cx;
+      links = pairs.map(([a, b]) => ({ a, b, len: Math.hypot((T[names[a]][0] - T[names[b]][0]) * S, (T[names[a]][1] - T[names[b]][1]) * S) }));
+    }
+
+    function resize() {
+      const dpr = Math.min(devicePixelRatio || 1, 2);
+      W = canvas.clientWidth; H = canvas.clientHeight;
+      canvas.width = W * dpr; canvas.height = H * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      S = Math.min(H * 0.56, 250);
+      floor = H - 34;
+      bg = null;
+      stand(W * 0.62);
+    }
+
+    // a blow at point i, pushing along (dx, dy); spreads to the rest of the body by distance
+    function hit(i: number, dx: number, dy: number, power: number, text: string) {
+      lastHit = frame;
+      const h = P[i];
+      for (const p of P) {
+        const w = Math.exp(-Math.hypot(p.x - h.x, p.y - h.y) / (0.3 * S));
+        p.px -= dx * power * S * w; p.py -= (dy * power - 0.03) * S * w;
+      }
+      word(text, h.x + (Math.random() - 0.5) * 40, h.y - 30 * k());
+    }
+
+    // an explosion at x, y: everything is thrown away from it
+    function blast(x: number, y: number, power: number) {
+      lastHit = frame;
+      for (const p of P) {
+        const dx = p.x - x, dy = p.y - y, d = Math.hypot(dx, dy) || 1, w = Math.exp(-d / (0.45 * S));
+        p.px -= (dx / d) * power * S * w; p.py -= ((dy / d) * power - 0.05) * S * w;
+      }
+      fx.push({ kind: 'boom', x, y, t: 0 });
+      word('Ka-boom!', x, y - 0.3 * S, -0.15);
+    }
+
+    // ---------- physics, one fixed step ----------
+    function step() {
+      frame++;
+      const g = 0.42 * k();
+      for (const p of P) {
+        const vx = (p.x - p.px) * 0.99, vy = (p.y - p.py) * 0.99;
+        p.px = p.x; p.py = p.y;
+        p.x += vx; p.y += vy + g;
+      }
+      if (shock > 0) {
+        shock--;
+        for (const p of P) { p.x += (Math.random() - 0.5) * 0.05 * S; p.y += (Math.random() - 0.5) * 0.05 * S; }
+      }
+      // left alone, he pulls himself back into his stance, over the spot where his feet were when he started
+      // getting up. the spot is fixed from then on: following his feet as they moved made him creep sideways forever
+      const quiet = frame - lastHit - 80;
+      if (quiet <= 0 || grab >= 0) home = Math.max(S * 0.3, Math.min(W - S * 0.3, (P[I.fL].x + P[I.fR].x) / 2));
+      else {
+        // a tumble can leave him turned round, left and right swapped (arms, or legs, or both), and then the pull
+        // into his stance just fights itself and he stands hunched. as he starts to get up, swap them back
+        if (quiet === 1) {
+          const ux = P[I.neck].x - P[I.pelvis].x, uy = P[I.neck].y - P[I.pelvis].y;
+          for (const [a, b, part] of [['sL', 'sR', 'seh'], ['pL', 'pR', 'pkf']]) {
+            if ((P[I[b]].x - P[I[a]].x) * uy - (P[I[b]].y - P[I[a]].y) * ux <= 0) continue;
+            for (const c of part) [P[I[c + 'L']], P[I[c + 'R']]] = [P[I[c + 'R']], P[I[c + 'L']]];
+          }
+        }
+        const pull = Math.min(quiet / 70, 1) * 0.05;
+        names.forEach((n, i) => {
+          P[i].x += (home + T[n][0] * S - P[i].x) * pull;
+          P[i].y += (floor + T[n][1] * S - P[i].y) * pull * 1.3;
+        });
+      }
+      if (grab >= 0) {
+        const p = P[grab];
+        p.px = p.x; p.py = p.y; p.x = mx; p.y = my;
+      }
+      // escrima: the sticks keep in range; the last blow knocks him off his feet
+      if (nw) {
+        const m = nw;
+        m.t++;
+        if (m.t <= 31) m.x += (Math.max(0.2 * S, Math.min(W - 0.2 * S, P[I.chest].x - m.side * 0.55 * S)) - m.x) * 0.25;
+        if (m.t <= 31 && (m.t - 7) % 8 === 0) {
+          const [, power, spot] = FLURRY[(m.t - 7) / 8], last = m.t === 31;
+          hit(I[spot], m.side, last ? -0.4 : -0.15, power, last ? 'Wham!' : pick(['Thwack!', 'Krak!', 'Whak!']));
+        }
+        if (m.t > 52) nw = null;
+      }
+      // grapple, the yank into the dark: the line drops (8 frames) and snags his ankles, flips him upside down and
+      // rips him up out of the top of the panel (by ~26). the fight happens up there, off panel (30 to 62); at 70 he's
+      // thrown back down and crashes in head first
+      if (rope) {
+        const r = rope;
+        r.t++;
+        if (r.t >= 8) lastHit = frame;
+        if (r.t === 8) { r.y0 = P[I.pelvis].y; word('Yank!', r.ax - r.dir * 0.45 * S, H * 0.3, -0.15); }
+        if (r.t >= 8 && r.t < 70) {
+          // ponytail: a set path, not physics on the line: that either crawled or flung him about
+          const e = Math.min((r.t - 8) / 8, 1), u = e * e * (3 - 2 * e), th = Math.PI * u * r.dir;
+          const l = Math.min((r.t - 8) / 16, 1), c = Math.cos(th), sn = Math.sin(th), ox = r.ax, oy = r.y0 + (-0.7 * S - r.y0) * l * l;
+          names.forEach((n, i) => {
+            const rx = T[n][0] * S, ry = (T[n][1] + 0.48) * S, p = P[i];
+            p.px += (p.x - p.px) * 0.6; p.py += (p.y - p.py) * 0.6;
+            p.x += (ox + rx * c - ry * sn - p.x) * 0.4; p.y += (oy + rx * sn + ry * c - p.y) * 0.4;
+          });
+        }
+        if (r.t >= 30 && r.t <= 62 && r.t % 8 === 6) {
+          // spread along the top edge, one slot each, so they don't pile up
+          const n = (r.t - 30) / 8, x = r.ax + [-0.1, 0.55, -0.7, 0.25, -0.4][n] * S;
+          word(['Pow!', 'Krak!', 'Thwack!', 'Whud!', 'Bam!'][n], Math.max(60, Math.min(W - 60, x)), 80 + Math.random() * 60);
+          shake = 7;
+        }
+        if (r.t === 70) for (const p of P) { p.px = p.x + r.dir * 0.02 * S; p.py = p.y - 0.12 * S; }
+        if (r.t > 70 && (P[I.head].y > floor - 4 || P[I.chest].y > floor - 0.2 * S || r.t > 180)) {
+          word('Krash!', P[I.chest].x, floor - 0.35 * S, 0.1);
+          shake = 12;
+          rope = null;
+        }
+      }
+      shake *= 0.85;
+      for (let n = 0; n < 10; n++) {
+        for (const l of links) {
+          const a = P[l.a], b = P[l.b];
+          const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1;
+          const f = ((d - l.len) / d) * 0.5;
+          a.x += dx * f; a.y += dy * f; b.x -= dx * f; b.y -= dy * f;
+        }
+        if (grab >= 0) { P[grab].x = mx; P[grab].y = my; }
+      }
+      // a hard knock can fold his head down through his shoulders, and the stance pull can't drag it back from
+      // there: a head never bends past the top of the neck, so put it back on that side
+      {
+        const n = P[I.neck], pv = P[I.pelvis], h = P[I.head], ux = n.x - pv.x, uy = n.y - pv.y, ul = Math.hypot(ux, uy) || 1;
+        if ((h.x - n.x) * ux + (h.y - n.y) * uy < 0) {
+          const x = n.x + (ux / ul) * 0.09 * S, y = n.y + (uy / ul) * 0.09 * S;
+          h.px += x - h.x; h.py += y - h.y; h.x = x; h.y = y;
+        }
+      }
+      // floor, walls, sky: bounce a little, the floor drags
+      for (const p of P) {
+        if (p.y > floor) { const vy = p.y - p.py; p.y = floor; p.py = floor + vy * 0.35; p.px = p.x - (p.x - p.px) * 0.7; }
+        if (p.y < 8 && !rope) { const vy = p.y - p.py; p.y = 8; p.py = 8 + vy * 0.4; }
+        if (p.x < 8 || p.x > W - 8) { const vx = p.x - p.px; p.x = Math.max(8, Math.min(W - 8, p.x)); p.px = p.x + vx * 0.5; }
+      }
+      // wing-dings: fly to the target and stick; plain ones drop off later, boom ones go off
+      for (const b of blades) {
+        b.t++;
+        if (b.stuck > 0) {
+          b.stuck--; b.x = P[b.on].x; b.y = P[b.on].y;
+          if (!b.stuck && b.boom) { blast(b.x, b.y, 0.26); b.t = 9999; }
+          else if (!b.stuck) { b.vx = (Math.random() - 0.5) * 3; b.vy = -2; b.spin = 0.3; b.on = -1; }
+        } else if (b.on >= 0) {
+          const p = P[b.on], dx = p.x - b.x, dy = p.y - b.y, d = Math.hypot(dx, dy);
+          if (d < 22 * k() || b.t > 60) {
+            const v = Math.hypot(b.vx, b.vy) || 1;
+            hit(b.on, b.vx / v, b.vy / v, 0.09, b.boom ? 'Tik… tik…' : 'Thunk!');
+            b.stuck = b.boom ? 40 : 90;
+          } else { b.vx = (dx / d) * 20 * k(); b.vy = (dy / d) * 20 * k(); b.x += b.vx; b.y += b.vy; b.rot = Math.atan2(b.vy, b.vx); }
+        } else {
+          b.vy += g; b.x += b.vx; b.y = Math.min(floor - 3, b.y + b.vy); b.rot += b.spin;
+          if (b.y >= floor - 3) { b.vx *= 0.8; b.spin *= 0.8; }
+        }
+      }
+      for (let i = blades.length - 1; i >= 0; i--) if (blades[i].t > 400) blades.splice(i, 1);
+      // flying kick: Nightwing swings in on a line, both feet into the chest, and swings on out
+      if (kick) {
+        kick.t++;
+        if (kick.t === 26) hit(I.chest, kick.side, -0.3, 0.32, pick(['Kick!', 'Wham!', 'Pow!']));
+        if (kick.t > 50) kick = null;
+      }
+      // smoke: he coughs in it now and then
+      for (const f of fx) if (f.kind === 'puff') { f.x += f.vx!; f.y += f.vy!; f.r! += 0.35 * k(); }
+      if (fx.some((f) => f.kind === 'puff' && f.t === 45) || fx.some((f) => f.kind === 'puff' && f.t === 95)) {
+        lastHit = frame;
+        const h = P[I.head];
+        h.px -= (Math.random() - 0.5) * 0.05 * S; h.py += 0.03 * S;
+        word('Kof!', h.x + 30, h.y - 20, 0.2);
+      }
+      for (let i = fx.length - 1; i >= 0; i--) {
+        const f = fx[i], life = f.kind === 'sfx' ? 44 : f.kind === 'puff' ? 150 : f.kind === 'boom' ? 24 : 14;
+        if (++f.t > life) fx.splice(i, 1);
+      }
+    }
+
+    // the two sticks this frame: [hand, stick angle] for each, back one first, in the swinger's own units
+    const sticksAt = (t: number) => [1, 0].map((n) => { const [th, sa] = armAt(t, n); return [arm(SHOULDER, th)[1], sa] as const; });
+
+    function nearest(x: number, y: number, r: number) {
+      let best = -1, bd = r;
+      P.forEach((p, i) => { const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; best = i; } });
+      return best;
+    }
+
+    function use(x: number, y: number) {
+      const cx = P[I.chest].x;
+      // whole-body moves don't need a hit point
+      if (tool === 'sticks') {
+        if (nw) return;
+        // the sticks come in from the side you clicked on, unless there's no room there
+        let side = x < cx ? 1 : -1;
+        if (cx - side * 0.55 * S < 0.2 * S || cx - side * 0.55 * S > W - 0.2 * S) side = -side;
+        nw = { t: 0, side, x: Math.max(0.2 * S, Math.min(W - 0.2 * S, cx - side * 0.55 * S)) };
+        return;
+      }
+      if (tool === 'grapple') {
+        if (!rope) {
+          const ax = (P[I.fL].x + P[I.fR].x) / 2;
+          rope = { t: 0, ax, y0: 0, dir: ax > W / 2 ? 1 : -1 };
+          word('Thwip!', ax + 0.15 * S, 95, -0.1);
+        }
+        return;
+      }
+      if (tool === 'kick' && !kick) {
+        const side = cx > W / 2 ? 1 : -1; // swing in from the roomier side
+        const c = P[I.chest];
+        const hx = c.x - side * 0.3 * S, hy = c.y + 0.05 * S; // where his hips are at contact
+        const ax = hx - side * 0.75 * S, ay = hy - 1.3 * S;
+        const ac = Math.atan2(hx - ax, hy - ay);
+        kick = { t: 0, side, ax, ay, L: Math.hypot(hx - ax, hy - ay), a0: ac - side * 1.1, ac };
+        lastHit = frame;
+        return;
+      }
+      if (tool === 'smoke') {
+        const c = P[I.chest];
+        for (let n = 0; n < 16; n++) fx.push({ kind: 'puff', x: c.x + (Math.random() - 0.5) * 0.5 * S, y: c.y + (Math.random() - 0.3) * 0.6 * S, t: 0, r: (0.06 + Math.random() * 0.08) * S, vx: (Math.random() - 0.5) * 0.6, vy: -0.25 - Math.random() * 0.3 });
+        word('Poof!', c.x, c.y - 0.45 * S, -0.1);
+        lastHit = frame;
+        return;
+      }
+      if (tool === 'hand') {
+        grab = nearest(x, y, 0.22 * S);
+        if (grab >= 0) { mx = x; my = y; lastHit = frame; }
+        return;
+      }
+      if (tool === 'kick') return;
+      const i = nearest(x, y, 0.4 * S);
+      if (i < 0) { word('Whiff!', x, y, -0.2); return; }
+      if (tool === 'wing' || tool === 'boom') {
+        const from = x < cx ? -20 : W + 20;
+        blades.push({ x: from, y: Math.max(30, y - 40), vx: 0, vy: 0, rot: 0, spin: 0, stuck: 0, on: i, t: 0, boom: tool === 'boom' });
+        word('Fwip!', from < 0 ? 60 : W - 60, Math.max(40, y - 60), 0.15);
+      } else if (tool === 'shock') {
+        const side = Math.sign(P[i].x - x) || Math.sign(P[i].x - cx) || 1;
+        shock = 40;
+        hit(i, side, -0.2, 0.05, 'Zzzap!');
+        fx.push({ kind: 'swing', x: P[i].x - side * 0.12 * S, y: P[i].y, t: 0, dir: side });
+      }
+    }
+
+    // ---------- drawing ----------
+    function drawBg() {
+      bg = document.createElement('canvas');
+      bg.width = canvas.width; bg.height = canvas.height;
+      const b = bg.getContext('2d')!;
+      b.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+      const sky = b.createLinearGradient(0, 0, 0, H);
+      sky.addColorStop(0, '#1b2260'); sky.addColorStop(0.55, '#5a3a9c'); sky.addColorStop(1, '#e0607e');
+      b.fillStyle = sky; b.fillRect(0, 0, W, H);
+      b.fillStyle = '#fff1d6'; b.beginPath(); b.arc(W * 0.28, H * 0.36, Math.min(H * 0.24, 110), 0, Math.PI * 2); b.fill();
+      // halftone dots fading up the sky
+      b.fillStyle = 'rgba(255, 255, 255, 0.07)';
+      for (let y = 6; y < H; y += 10) for (let x = (y / 10) % 2 ? 5 : 0; x < W; x += 10) { b.beginPath(); b.arc(x, y, 1.6 * (y / H), 0, Math.PI * 2); b.fill(); }
+      // far skyline
+      b.fillStyle = '#3a2a74';
+      let x = 0, n = 7;
+      while (x < W) { const w = 40 + ((n * 37) % 60), h = 60 + ((n * 53) % 120); b.fillRect(x, floor - h, w, h); x += w + 6; n++; }
+      b.fillStyle = '#120d29'; b.fillRect(0, floor, W, H - floor);
+      b.fillRect(0, floor - 10, W, 12);
+    }
+
+    function seg(a: number, b: number, w: number) {
+      ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(P[a].x, P[a].y); ctx.lineTo(P[b].x, P[b].y); ctx.stroke();
+    }
+    const dot = (x: number, y: number, r: number) => { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); };
+    const lerp = (a: number, b: number, t: number) => ({ x: P[a].x + (P[b].x - P[a].x) * t, y: P[a].y + (P[b].y - P[a].y) * t });
+
+    // Deathstroke in silhouette: heavy armoured build, V-shaped torso, a katana on his back with the hilt over the
+    // right shoulder, belt and thigh holster, flared gauntlets. drawn twice: an orange rim, then the ink.
+    // the helmet goes on last (see helmet()) so it always shows
+    function body(rim: number, color: string) {
+      const s = k();
+      ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      const ux = P[I.neck].x - P[I.pelvis].x, uy = P[I.neck].y - P[I.pelvis].y, ul = Math.hypot(ux, uy) || 1;
+      // katana: scabbard from the left hip across the back, hilt up past the right shoulder
+      const ax = P[I.pL].x - (ux / ul) * 0.05 * S, ay = P[I.pL].y - (uy / ul) * 0.05 * S;
+      const bx = P[I.sR].x + (ux / ul) * 0.3 * S, by = P[I.sR].y + (uy / ul) * 0.3 * S;
+      const L = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / L, ny = (bx - ax) / L;
+      ctx.lineWidth = 6 * s + rim; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+      const gx = ax + (bx - ax) * 0.72, gy = ay + (by - ay) * 0.72;
+      ctx.lineWidth = 5 * s + rim; ctx.beginPath(); ctx.moveTo(gx - nx * 10 * s, gy - ny * 10 * s); ctx.lineTo(gx + nx * 10 * s, gy + ny * 10 * s); ctx.stroke();
+      dot(bx, by, 4 * s + rim / 2);
+      // legs: thick, knee pads, big boots
+      seg(I.pL, I.kL, 24 * s + rim); seg(I.kL, I.fL, 20 * s + rim);
+      seg(I.pR, I.kR, 24 * s + rim); seg(I.kR, I.fR, 20 * s + rim);
+      dot(P[I.kL].x, P[I.kL].y, 12 * s + rim / 2); dot(P[I.kR].x, P[I.kR].y, 12 * s + rim / 2);
+      for (const [kn, f] of [[I.kL, I.fL], [I.kR, I.fR]]) {
+        const dx = P[f].x - P[kn].x, dy = P[f].y - P[kn].y, d = Math.hypot(dx, dy) || 1;
+        ctx.lineWidth = 15 * s + rim; ctx.beginPath(); ctx.moveTo(P[f].x, P[f].y); ctx.lineTo(P[f].x - (dy / d) * 14 * s, P[f].y + (dx / d) * 14 * s); ctx.stroke();
+      }
+      // pistol holster on the right thigh, pouch on the left
+      for (const [hp, kn, side, r] of [[I.pR, I.kR, 1, 13], [I.pL, I.kL, -1, 9]]) {
+        const dx = P[kn].x - P[hp].x, dy = P[kn].y - P[hp].y, d = Math.hypot(dx, dy) || 1;
+        const x = P[hp].x + dx * 0.4 - (dy / d) * side * 12 * s, y = P[hp].y + dy * 0.4 + (dx / d) * side * 12 * s;
+        ctx.beginPath(); ctx.ellipse(x, y, 7 * s + rim / 2, r * s + rim / 2, Math.atan2(dy, dx) - Math.PI / 2, 0, Math.PI * 2); ctx.fill();
+      }
+      // torso: broad shoulders tapering to the waist
+      const wL = lerp(I.sL, I.pL, 0.72), wR = lerp(I.sR, I.pR, 0.72);
+      const out = (i: number, j: number, t: number) => ({ x: P[i].x + (P[i].x - P[j].x) * t, y: P[i].y + (P[i].y - P[j].y) * t });
+      const oL = out(I.sL, I.sR, 0.12), oR = out(I.sR, I.sL, 0.12);
+      ctx.lineWidth = 14 * s + rim;
+      ctx.beginPath(); ctx.moveTo(oL.x, oL.y); ctx.lineTo(oR.x, oR.y); ctx.lineTo(wR.x, wR.y); ctx.lineTo(P[I.pR].x, P[I.pR].y);
+      ctx.lineTo(P[I.pL].x, P[I.pL].y); ctx.lineTo(wL.x, wL.y); ctx.closePath(); ctx.fill(); ctx.stroke();
+      dot(P[I.chest].x, P[I.chest].y, 0.1 * S + rim / 2);
+      seg(I.pL, I.pR, 20 * s + rim); // belt
+      // arms: shoulder pads, flared gauntlets, fists
+      seg(I.sL, I.eL, 19 * s + rim); seg(I.eL, I.hL, 17 * s + rim);
+      seg(I.sR, I.eR, 19 * s + rim); seg(I.eR, I.hR, 17 * s + rim);
+      for (const i of [I.sL, I.sR]) dot(P[i].x, P[i].y, 15 * s + rim / 2);
+      for (const [e, h] of [[I.eL, I.hL], [I.eR, I.hR]]) { const g2 = lerp(e, h, 0.65); dot(g2.x, g2.y, 11 * s + rim / 2); }
+      for (const i of [I.hL, I.hR]) dot(P[i].x, P[i].y, 9 * s + rim / 2);
+      seg(I.neck, I.head, 14 * s + rim);
+    }
+
+    // the helmet: black on his right (the viewer's left), orange on his left with the one eye hole
+    function helmet() {
+      const s = k(), h = P[I.head], n = P[I.neck];
+      const ux = (h.x - n.x), uy = (h.y - n.y), d = Math.hypot(ux, uy) || 1;
+      const rx = 0.068 * S, ry = 0.082 * S, rot = Math.atan2(uy / d, ux / d) + Math.PI / 2;
+      ctx.save(); ctx.translate(h.x, h.y); ctx.rotate(rot);
+      ctx.fillStyle = '#ff8a3d'; ctx.beginPath(); ctx.ellipse(0, 0, rx + 3 * s, ry + 3 * s, 0, 0, Math.PI * 2); ctx.fill(); // rim
+      ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#05060c'; ctx.fill();
+      ctx.save(); ctx.clip();
+      ctx.fillStyle = '#f26a10'; ctx.fillRect(0, -ry, rx, ry * 2);
+      // eye hole on the orange side, a few mouth vents, the seam down the middle
+      ctx.fillStyle = '#05060c';
+      ctx.beginPath(); ctx.moveTo(0.12 * rx, -0.28 * ry); ctx.lineTo(0.86 * rx, -0.36 * ry); ctx.lineTo(0.72 * rx, -0.08 * ry); ctx.lineTo(0.18 * rx, -0.06 * ry); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#fff'; dot(0.5 * rx, -0.19 * ry, 1.4 * s);
+      ctx.fillStyle = '#05060c';
+      for (const y of [0.42, 0.58]) ctx.fillRect(0.2 * rx, y * ry, 0.45 * rx, 1.6 * s);
+      ctx.restore();
+      ctx.restore();
+    }
+
+    function wingding(x: number, y: number, rot: number, boom: boolean) {
+      const s = 15 * k();
+      ctx.save(); ctx.translate(x, y); ctx.rotate(rot + Math.PI / 2); ctx.scale(s, s);
+      // the bird: head point at the front, wings swept back to long points, a split tail
+      ctx.beginPath();
+      ctx.moveTo(0, -0.7); ctx.lineTo(0.16, -0.3); ctx.lineTo(1.1, -0.05); ctx.lineTo(0.3, 0.12); ctx.lineTo(0.2, 0.55);
+      ctx.lineTo(0, 0.32); ctx.lineTo(-0.2, 0.55); ctx.lineTo(-0.3, 0.12); ctx.lineTo(-1.1, -0.05); ctx.lineTo(-0.16, -0.3); ctx.closePath();
+      ctx.fillStyle = '#05060c'; ctx.fill(); ctx.lineWidth = 0.12; ctx.strokeStyle = boom ? '#ff5a3d' : '#1e9bff'; ctx.stroke();
+      if (boom && (frame >> 3) % 2) { ctx.fillStyle = '#ff5a3d'; ctx.beginPath(); ctx.arc(0, 0, 0.14, 0, Math.PI * 2); ctx.fill(); }
+      ctx.restore();
+    }
+
+    // Nightwing: thick round limbs and the blue stripe, as in the comic panels
+    function nightwing(pose: Pose, x: number, y: number, rot: number, flip: boolean, hs: number) {
+      const p = pose, chest: [number, number] = [p.neck[0] * 0.8, p.neck[1] * 0.8 + 2];
+      const line = (pts: [number, number][], w: number, c: string) => {
+        ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+        for (const q of pts.slice(1)) ctx.lineTo(q[0], q[1]);
+        ctx.stroke();
+      };
+      ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(flip ? -hs : hs, hs);
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      for (const [w, c] of [[3, '#e6f0ff'], [0, '#05060c']] as const) {
+        line([[0, 0], p.kB, p.fB], 14 + w, c);
+        line([p.neck, p.eB, p.hB], 12 + w, c);
+        line([[0, 0], p.neck], 26 + w, c);
+        line([[0, 0], p.kF, p.fF], 15 + w, c);
+        line([p.neck, p.eF, p.hF], 12 + w, c);
+        ctx.fillStyle = c; ctx.beginPath(); ctx.arc(p.head[0], p.head[1], 12 + w / 2, 0, Math.PI * 2); ctx.fill();
+      }
+      line([p.hB, p.eB, p.neck, chest], 4.5, '#2aa9ff');
+      line([chest, p.neck, p.eF, p.hF], 4.5, '#2aa9ff');
+      ctx.restore();
+    }
+
+    function draw() {
+      if (!bg) drawBg();
+      ctx.save(); ctx.translate((Math.random() - 0.5) * 2 * shake, (Math.random() - 0.5) * 2 * shake);
+      ctx.drawImage(bg!, 0, 0, W, H);
+      const s = k(), hs = S / 120;
+      body(5 * s, '#ff8a3d');
+      body(0, '#05060c');
+      helmet();
+      if (shock > 0) {
+        ctx.strokeStyle = '#8fd6ff'; ctx.lineWidth = 2.4 * s; ctx.lineJoin = 'miter';
+        for (let n = 0; n < 4; n++) {
+          const a = P[Math.floor(Math.random() * P.length)];
+          let x = a.x, y = a.y;
+          ctx.beginPath(); ctx.moveTo(x, y);
+          for (let j = 0; j < 5; j++) { x += (Math.random() - 0.5) * 30 * s; y += (Math.random() - 0.5) * 30 * s; ctx.lineTo(x, y); }
+          ctx.stroke();
+        }
+      }
+      for (const b of blades) wingding(b.x, b.y, b.rot, b.boom);
+      if (nw) {
+        // the two escrima sticks, each with a short butt behind the unseen fist: light rim, ink, then blue
+        const m = nw;
+        ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, m.t / 3, (52 - m.t) / 6));
+        ctx.translate(m.x, floor - 44 * hs); ctx.scale(m.side < 0 ? -hs : hs, hs); ctx.lineCap = 'round';
+        for (const [h, a] of sticksAt(m.t)) {
+          const c = Math.cos(a), sn = Math.sin(a);
+          for (const [w, col, from] of [[8, '#e6f0ff', -5], [5, '#05060c', -5], [2, '#2aa9ff', 8]] as const) {
+            ctx.strokeStyle = col; ctx.lineWidth = w;
+            ctx.beginPath(); ctx.moveTo(h[0] + from * c, h[1] + from * sn); ctx.lineTo(h[0] + 34 * c, h[1] + 34 * sn); ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+      if (rope && rope.t < 70) {
+        // the line down from above, wrapped round his ankles
+        const a = P[I.fL], b = P[I.fR], fm = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        const f = Math.min(rope.t / 8, 1);
+        const tx = rope.ax + (fm.x - rope.ax) * f, ty = -10 + (fm.y + 10) * f, rot = Math.atan2(b.y - a.y, b.x - a.x);
+        ctx.lineCap = 'round';
+        for (const [w, c] of [[3 * s, '#e6f0ff'], [0, '#05060c']] as const) {
+          ctx.strokeStyle = c; ctx.lineWidth = 2.2 * s + w;
+          ctx.beginPath(); ctx.moveTo(rope.ax, -10); ctx.lineTo(tx, ty); ctx.stroke();
+          if (rope.t >= 8) for (let n = 0; n < 3; n++) {
+            ctx.beginPath();
+            ctx.ellipse(fm.x + Math.sin(rot) * (n - 1) * 0.03 * S, fm.y - Math.cos(rot) * (n - 1) * 0.03 * S, 0.06 * S, 0.02 * S, rot, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+      }
+      if (kick) {
+        // the swing: in to contact by frame 26, then on out and up
+        const t = kick.t, a = t <= 26 ? kick.a0 + (kick.ac - kick.a0) * (t / 26) : kick.ac + kick.side * 0.9 * ((t - 26) / 24);
+        const x = kick.ax + Math.sin(a) * kick.L, y = kick.ay + Math.cos(a) * kick.L;
+        const rot = -a * 0.6;
+        ctx.globalAlpha = t > 40 ? Math.max(0, (50 - t) / 10) : 1;
+        const hx = x + (Math.cos(rot) * -2 * (kick.side > 0 ? 1 : -1) - Math.sin(rot) * -82) * hs;
+        const hy = y + (Math.sin(rot) * -2 * (kick.side > 0 ? 1 : -1) + Math.cos(rot) * -82) * hs;
+        ctx.strokeStyle = '#05060c'; ctx.lineWidth = 2.2 * s; ctx.beginPath(); ctx.moveTo(kick.ax, kick.ay); ctx.lineTo(hx, hy); ctx.stroke();
+        nightwing(NW.kick, x, y, rot, kick.side < 0, hs);
+        ctx.globalAlpha = 1;
+      }
+      for (const f of fx) {
+        if (f.kind === 'swing') {
+          // the shock stick sweeping through the hit
+          const a = (f.dir! > 0 ? -1.9 : 1.9 - Math.PI) + (f.t / 14) * 1.6 * f.dir!;
+          ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(a);
+          ctx.fillStyle = '#05060c'; ctx.fillRect(0, -3 * s, 0.36 * S, 6 * s);
+          ctx.fillStyle = '#8fd6ff'; ctx.fillRect(0.02 * S, -3.5 * s, 0.08 * S, 7 * s);
+          ctx.restore();
+        } else if (f.kind === 'boom') {
+          const r = 0.4 * S * Math.min(1, f.t / 8);
+          ctx.globalAlpha = f.t > 14 ? (24 - f.t) / 10 : 1;
+          for (const [rr, c] of [[1, '#05060c'], [0.9, '#ffe45c'], [0.55, '#ff5a3d']] as const) {
+            ctx.fillStyle = c; ctx.beginPath();
+            for (let j = 0; j < 24; j++) { const ang = (j / 24) * Math.PI * 2, R = (j % 2 ? 0.55 : 1) * r * rr; ctx.lineTo(f.x + Math.cos(ang) * R, f.y + Math.sin(ang) * R); }
+            ctx.closePath(); ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+        } else if (f.kind === 'puff') {
+          ctx.fillStyle = `rgba(214, 220, 235, ${0.75 * (1 - f.t / 150)})`;
+          ctx.beginPath(); ctx.arc(f.x, f.y, f.r!, 0, Math.PI * 2); ctx.fill();
+        } else {
+          const life = f.t / 44, grow = Math.min(1, f.t / 6) * (f.t < 8 ? 1.15 : 1);
+          ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(f.a!); ctx.scale(grow, grow);
+          ctx.globalAlpha = life > 0.7 ? (1 - life) / 0.3 : 1;
+          ctx.font = `${Math.round(34 * Math.max(s, 0.8))}px Bangers, Impact, sans-serif`;
+          ctx.textAlign = 'center'; ctx.lineJoin = 'round';
+          ctx.lineWidth = 7; ctx.strokeStyle = '#05060c'; ctx.strokeText(f.text!, 0, 0);
+          ctx.fillStyle = '#ffe45c'; ctx.fillText(f.text!, 0, 0);
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+    }
+
+    // ---------- input ----------
+    const at = (e: PointerEvent) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    canvas.addEventListener('pointerdown', (e) => {
+      const [x, y] = at(e);
+      use(x, y);
+      if (grab >= 0) canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (grab < 0) return;
+      [mx, my] = at(e);
+      lastHit = frame;
+    });
+    const drop = () => { grab = -1; };
+    canvas.addEventListener('pointerup', drop);
+    canvas.addEventListener('pointercancel', drop);
+
+    buttons.forEach((b) => b.addEventListener('click', () => {
+      tool = b.dataset.tool!;
+      buttons.forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
+      canvas.style.cursor = tool === 'hand' ? 'grab' : 'crosshair';
+    }));
+
+    // ---------- loop: fixed 60 steps a second, only while on screen ----------
+    let running = false, last = 0, acc = 0;
+    function tick(t: number) {
+      if (!running) return;
+      acc = Math.min(acc + (last ? t - last : 16.7), 100); last = t;
+      while (acc >= 16.7) { step(); acc -= 16.7; }
+      draw();
+      requestAnimationFrame(tick);
+    }
+    new IntersectionObserver(([e]) => {
+      running = e.isIntersecting;
+      if (running) { last = 0; requestAnimationFrame(tick); }
+    }).observe(canvas);
+    new ResizeObserver(resize).observe(canvas);
+    resize();
+    draw();
+  }
+</script>

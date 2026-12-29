@@ -1,0 +1,13 @@
+---
+// a small panel of its own: the acrobat on a roof edge with the moon behind
+import Hero from './Hero.astro';
+
+interface Props { pose: string; x: number; y: number; s?: number; flip?: boolean; moon?: number }
+const { pose, x, y, s = 1, flip = false, moon = 190 } = Astro.props;
+---
+<svg class="rooftop" viewBox="0 0 300 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <circle cx={moon} cy="110" r="80" fill="#fff1d6" />
+  <rect x="-10" y="232" width="320" height="80" fill="#120d29" />
+  <rect x="-10" y="224" width="320" height="12" fill="#120d29" />
+  <Hero pose={pose} x={x} y={y} s={s} flip={flip} />
+</svg>

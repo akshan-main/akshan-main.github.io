@@ -3,14 +3,19 @@
 const BUTTONDOWN_USER = 'akshan';
 ---
 <section class="subscribe" id="subscribe">
-  <div class="section-label">Newsletter</div>
-  <p class="subscribe-note">Receive an email when a new article lands. No spams.</p>
+  <h2 class="ad-head">Get every new post <span>rushed to your inbox!</span></h2>
+  <p class="ad-sub">Receive an email when a new article lands.</p>
   <form
+    class="coupon"
     action={`https://buttondown.com/api/emails/embed-subscribe/${BUTTONDOWN_USER}`}
     method="post"
     target="_blank"
   >
-    <input type="email" name="email" placeholder="you@wherever.com" required aria-label="Email address" />
-    <button type="submit">Sign up</button>
+    <span class="coupon-cut" aria-hidden="true">✂ Clip &amp; mail today</span>
+    <label class="coupon-row">
+      <span>Email:</span>
+      <input type="email" name="email" autocomplete="email" required />
+    </label>
+    <button class="btn btn-red" type="submit">Sign me up!</button>
   </form>
 </section>

@@ -50,7 +50,6 @@ collections:
       - { label: Title, name: title, widget: string }
       - { label: Date, name: date, widget: datetime, format: "YYYY-MM-DD", time_format: false, picker_utc: true }
       - { label: Description, name: description, widget: string, required: false }
-      - { label: "Read time", name: readTime, widget: string, required: false, hint: "e.g. '5 min read'" }
       - {
           label: Tags,
           name: tags,

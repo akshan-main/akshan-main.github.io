@@ -6,7 +6,6 @@ const posts = defineCollection({
     title: z.string(),
     date: z.coerce.date(),
     description: z.string().optional(),
-    readTime: z.string().optional(),
     draft: z.boolean().default(false),
     mini: z.boolean().default(false),
     tags: z.array(z.string()).default([]),

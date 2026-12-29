@@ -1,0 +1,80 @@
+---
+// one continuous rooftop scene at dusk, cut into three panels by gutters,
+// with the same acrobat crossing it: run, flip past the moon, swing out
+import Hero from './Hero.astro';
+
+interface Props { view?: string }
+const { view = '0 0 1200 500' } = Astro.props;
+
+let seed = 5;
+const rand = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+const far: { x: number; w: number; h: number }[] = [];
+for (let x = -10; x < 1210; ) {
+  const w = 30 + rand() * 60;
+  far.push({ x, w, h: 90 + rand() * 170 });
+  x += w + 2;
+}
+
+// near rooftops the acrobat uses: [x, width, top]
+const roofs: [number, number, number][] = [[-10, 440, 372], [470, 230, 440], [820, 390, 425]];
+const windows = roofs.flatMap(([x, w, top]) => {
+  const out = [];
+  for (let y = top + 22; y < 495; y += 20)
+    for (let wx = x + 14; wx < x + w - 14; wx += 18) if (rand() > 0.7) out.push([wx, y]);
+  return out;
+});
+
+// where the swinging hand ends up, so the grapple line meets it
+const swing = { x: 1010, y: 300, s: 1.35, r: -18 };
+const rad = (swing.r * Math.PI) / 180;
+const [hx, hy] = [-6 * swing.s, -82 * swing.s];
+const hand = [swing.x + hx * Math.cos(rad) - hy * Math.sin(rad), swing.y + hx * Math.sin(rad) + hy * Math.cos(rad)];
+---
+<svg class="panorama" viewBox={view} preserveAspectRatio="xMidYMid slice" role="img" aria-label="A comic strip of an acrobat running across rooftops at dusk, flipping past the moon and swinging away on a grapple line.">
+  <defs>
+    <linearGradient id="dusk" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b2260" />
+      <stop offset="0.38" stop-color="#5a3a9c" />
+      <stop offset="0.68" stop-color="#e0607e" />
+      <stop offset="1" stop-color="#ffb36b" />
+    </linearGradient>
+    <pattern id="moon-dots" width="9" height="9" patternUnits="userSpaceOnUse">
+      <circle cx="4.5" cy="4.5" r="2" fill="#f2a66b" opacity="0.45" />
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="500" fill="url(#dusk)" />
+  <circle cx="600" cy="190" r="125" fill="#fff1d6" />
+  <circle cx="600" cy="190" r="125" fill="url(#moon-dots)" />
+
+  {far.map((b) => <rect x={b.x} y={500 - b.h} width={b.w} height={b.h} fill="#3b2a6e" />)}
+
+  {roofs.map(([x, w, top]) => (
+    <>
+      <rect x={x} y={top} width={w} height={510 - top} fill="#120d29" />
+      <rect x={x - 6} y={top - 8} width={w + 12} height="10" fill="#120d29" />
+    </>
+  ))}
+  {windows.map(([x, y]) => <rect x={x} y={y} width="8" height="10" fill="#ffcf7a" />)}
+
+  <!-- water tower on the first roof -->
+  <g fill="#120d29">
+    <rect x="60" y="300" width="70" height="52" rx="6" />
+    <path d="M56 300 L95 276 L134 300 Z" />
+    <rect x="68" y="350" width="6" height="16" />
+    <rect x="116" y="350" width="6" height="16" />
+  </g>
+
+  <!-- the path through the air -->
+  <path d="M300 300 Q430 40 560 150 M650 150 Q790 70 900 190" fill="none" stroke="#fff" stroke-width="4" stroke-dasharray="2 12" stroke-linecap="round" opacity="0.8" />
+  <g stroke="#fff" stroke-width="3" stroke-linecap="round" opacity="0.7">
+    <path d="M130 270 H200 M110 290 H190 M140 310 H205" />
+  </g>
+
+  <line x1={hand[0]} y1={hand[1]} x2="1150" y2="-10" stroke="#05060c" stroke-width="2.5" />
+
+  <Hero pose="run" x={250} y={318} s={1.35} />
+  <Hero pose="dive" x={575} y={175} s={1.35} r={115} />
+  <Hero pose="swing" x={swing.x} y={swing.y} s={swing.s} r={swing.r} />
+
+</svg>

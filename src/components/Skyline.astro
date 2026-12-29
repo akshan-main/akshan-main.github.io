@@ -1,0 +1,34 @@
+---
+import Hero from './Hero.astro';
+// a night city drawn once at build time: a far row of towers, a near row, lit windows
+let seed = 11;
+const rand = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+
+const row = (base: number, minH: number, maxH: number) => {
+  const out: { x: number; w: number; h: number; antenna: boolean }[] = [];
+  for (let x = -10; x < 1210; ) {
+    const w = 38 + rand() * 72;
+    out.push({ x, w, h: minH + rand() * (maxH - minH), antenna: rand() > 0.75 });
+    x += w + rand() * 4;
+  }
+  return out.map((b) => ({ ...b, y: base - b.h }));
+};
+
+const far = row(320, 120, 250);
+const near = row(320, 50, 160);
+const windows = near.flatMap((b) => {
+  const lit = [];
+  for (let y = b.y + 12; y < 310; y += 16)
+    for (let x = b.x + 8; x < b.x + b.w - 10; x += 13) if (rand() > 0.78) lit.push({ x, y });
+  return lit;
+});
+---
+<svg class="skyline" overflow="visible" viewBox="0 0 1200 320" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+  {far.map((b) => <rect x={b.x} y={b.y} width={b.w} height={b.h} fill="#3b2a6e" />)}
+  {far.filter((b) => b.antenna).map((b) => <rect x={b.x + b.w / 2 - 1.5} y={b.y - 40} width="3" height="40" fill="#3b2a6e" />)}
+  {near.map((b) => <rect x={b.x} y={b.y} width={b.w} height={b.h} fill="#120d29" />)}
+  {near.filter((b) => b.antenna).map((b) => <rect x={b.x + 10} y={b.y - 26} width="3" height="26" fill="#120d29" />)}
+  <line x1="1036" y1="71" x2="1300" y2="-400" stroke="#05060c" stroke-width="2.5" />
+  <Hero pose="swing" x={1080} y={150} s={1.1} r={-25} />
+  {windows.map((w, i) => <rect x={w.x} y={w.y} width="6" height="8" fill={i % 3 ? '#ffcf7a' : '#ffe9bf'} />)}
+</svg>
