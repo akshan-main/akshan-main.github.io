@@ -559,6 +559,21 @@ article > * + * { margin-top: var(--gutter); }
     --note-ink: #ffe08a;
 }
 :root[data-theme="grey"] .sheet-under { --note-ink: #d4ecff; }
+
+/* the writing gone over with a highlighter: a band over the lower part of each line, slanted ends.
+   paler than the note, so the pencil stands out more. day only: at night the light pencil reads fine as it is */
+.sheet-top { --hl: #ffc4e3; }
+.sheet-under { --hl: #fff27a; }
+:root[data-theme="grey"] .sheet { --hl: transparent; }
+.sheet mark {
+    color: inherit;
+    padding: 0 0.2em;
+    margin: 0 -0.2em;
+    background: linear-gradient(100deg, transparent 0.12em, var(--hl) 0.3em, var(--hl) calc(100% - 0.3em), transparent calc(100% - 0.12em)) 0 70% / 100% 72% no-repeat;
+    border-radius: 0.3em 0.6em 0.4em 0.7em;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+}
 :root[data-theme="grey"] .acro svg { filter: drop-shadow(0 0 1.5px #e6f0ff); }
 
 /* room in the corner for the acrobat hanging off the cut line */
