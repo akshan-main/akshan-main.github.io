@@ -9,8 +9,8 @@ export async function GET(context: APIContext) {
   ).sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
 
   return rss({
-    title: 'Akshan — Writing',
-    description: 'Notes and essays on machine learning, data, and the field of artificial intelligence in general.',
+    title: 'Akshan Krithick',
+    description: 'Akshan Krithick',
     site: context.site!,
     items: posts.map((post) => ({
       title: cleanTitle(post.data.title),

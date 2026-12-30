@@ -19,9 +19,6 @@ const {
 
 const siteTitle = 'Akshan Krithick';
 const fullTitle = title ? `${title} — ${siteTitle}` : siteTitle;
-const desc =
-  description ??
-  'Notes and essays on machine learning, data, and the field of artificial intelligence in general.';
 const canonical = new URL(Astro.url.pathname, Astro.site).toString();
 
 const personSchema = {
@@ -41,14 +38,14 @@ const personSchema = {
   <meta name="generator" content={Astro.generator} />
 
   <title>{fullTitle}</title>
-  <meta name="description" content={desc} />
+  {description && <meta name="description" content={description} />}
   <meta name="author" content={author} />
   <link rel="canonical" href={canonical} />
 
   <meta property="og:type" content={ogType} />
   <meta property="og:site_name" content={siteTitle} />
   <meta property="og:title" content={fullTitle} />
-  <meta property="og:description" content={desc} />
+  {description && <meta property="og:description" content={description} />}
   <meta property="og:url" content={canonical} />
   {publishedTime && (
     <meta property="article:published_time" content={publishedTime.toISOString()} />
@@ -57,7 +54,7 @@ const personSchema = {
 
   <meta name="twitter:card" content="summary" />
   <meta name="twitter:title" content={fullTitle} />
-  <meta name="twitter:description" content={desc} />
+  {description && <meta name="twitter:description" content={description} />}
 
   <link rel="alternate" type="application/rss+xml" title={`${siteTitle} — RSS`} href="/rss.xml" />
   <link rel="sitemap" type="application/xml" href="/sitemap-index.xml" />
