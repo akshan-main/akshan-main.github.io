@@ -296,7 +296,10 @@ article > * + * { margin-top: var(--gutter); }
 
 .nav-btn > * { transform: skewX(12deg); }
 
-/* GitHub and LinkedIn on the left of the top bar */
+/* the writing link lands here; the margin keeps the heading out from under the fixed top bar */
+#posts { scroll-margin-top: 5rem; }
+
+/* GitHub on the left of the top bar */
 .nav-social { display: flex; gap: 0.9rem; }
 
 .nav-right a {
